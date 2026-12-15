@@ -1,6 +1,6 @@
 # GrokBot Sidebar
 
-独立的 macOS 悬浮侧边栏。需要已安装并登录的 Grok Bot 桌面端。本机验证版本为 1.11.3。它和 CreditShow 分开运行。
+用于查看 Grok Bot 状态的 macOS 悬浮侧边栏。需要已安装并登录的 Grok Bot 桌面端。本机验证版本为 1.11.3。
 
 ## 使用
 
