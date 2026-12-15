@@ -29,4 +29,3 @@ open dist/GrokBotSidebar.app
 3. 没有内置更新源的旧版本需要手动安装一次已配置的版本。后续运行相同命令，递增版本号和对应标签即可。已配置的侧边栏读取 `https://github.com/bbcares1/GrokBot-Sidebar/releases/latest/download/appcast.xml`，比较应用版本号，验证清单签名、应用标识和压缩包签名。仅发布 Git 标签或源码压缩包无法触发升级。
 
 当前构建使用本机临时签名。Sparkle 的更新签名用于验证发布文件，公开分发仍需考虑 Apple 开发者签名、公证和目标 Mac 架构。更新后 macOS 可能要求重新授权辅助功能。
-
