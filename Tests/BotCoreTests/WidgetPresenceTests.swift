@@ -2,6 +2,8 @@ import XCTest
 @testable import BotCore
 
 final class WidgetPresenceTests: XCTestCase {
+    private let choiceStep: [String: Any] = ["options": [[:], [:], [:], [:]], "multiSelect": true]
+
     private func widget(options: [[String: Any]]? = nil, steps: [[String: Any]]? = nil,
                         type: String = "widget", answered: Any? = nil,
                         skipped: Bool = false) -> [String: Any] {
@@ -24,23 +26,23 @@ final class WidgetPresenceTests: XCTestCase {
 
     func testUnansweredChoiceAndMultiStepWidgetsWaitForInput() throws {
         XCTAssertEqual(try activity([widget(options: [[:]])]), .waiting)
-        XCTAssertEqual(try activity([widget(steps: [[:], [:]])]), .waiting)
+        XCTAssertEqual(try activity([widget(steps: [[:], choiceStep])]), .waiting)
         XCTAssertEqual(try activity([widget(options: [[:]], steps: [])]), .waiting)
-        XCTAssertEqual(try activity([widget(options: [], steps: [[:]])]), .waiting)
+        XCTAssertEqual(try activity([widget(options: [], steps: [choiceStep, choiceStep, choiceStep])]), .waiting)
     }
 
     func testFalseZeroAndEmptyArrayAreAnswers() throws {
         let answers: [Any] = [false, 0, [Any](), ""]
         for answer in answers {
             XCTAssertEqual(try activity([widget(options: [[:]], answered: answer)]), .idle)
-            XCTAssertEqual(try activity([widget(steps: [[:]], answered: answer)]), .idle)
+            XCTAssertEqual(try activity([widget(steps: [choiceStep], answered: answer)]), .idle)
         }
         XCTAssertEqual(try activity([widget(options: [[:]], answered: NSNull())]), .waiting)
     }
 
     func testSkippedAndNoninteractiveWidgetsDoNotWait() throws {
         XCTAssertEqual(try activity([widget(options: [[:]], skipped: true)]), .idle)
-        XCTAssertEqual(try activity([widget(steps: [[:]], skipped: true)]), .idle)
+        XCTAssertEqual(try activity([widget(steps: [choiceStep], skipped: true)]), .idle)
         XCTAssertEqual(try activity([widget()]), .idle)
         XCTAssertEqual(try activity([widget(options: [], steps: [])]), .idle)
         XCTAssertEqual(try activity([widget(options: [[:]], type: "text")]), .idle)
@@ -54,7 +56,7 @@ final class WidgetPresenceTests: XCTestCase {
                                          "kind": "user-attachment"]
         XCTAssertEqual(try activity([waiting, message]), .estimated)
         XCTAssertEqual(try activity([waiting, attachment]), .estimated)
-        XCTAssertEqual(try activity([message, widget(steps: [[:]])]), .waiting)
+        XCTAssertEqual(try activity([message, widget(steps: [choiceStep])]), .waiting)
     }
 
     func testDismissedWidgetDoesNotWait() throws {
@@ -65,52 +67,28 @@ final class WidgetPresenceTests: XCTestCase {
         XCTAssertEqual(try activity([dismissed]), .waiting)
     }
 
-    private func request(type: String, field: String, status: String = "pending",
-                         expiresAtMs: Int64? = nil) -> [String: Any] {
-        var state: [String: Any] = ["status": status]
-        if let expiresAtMs { state["expiresAtMs"] = expiresAtMs }
-        return ["id": "request-1", "kind": "send-message", "timestampMs": 1000,
-                "message": ["type": type, field: state]]
+    func testStepsWithoutOptionsDoNotWait() throws {
+        XCTAssertEqual(try activity([widget(steps: [[:], ["options": []]])]), .idle)
+        XCTAssertEqual(try activity([widget(options: [], steps: [["prompt": "Enter text"]])]), .idle)
     }
 
-    func testPendingPermissionAndApprovalRequestsWaitForInput() throws {
-        let kinds = [("local-tool-permission", "ask"), ("connector-grant", "ask"),
-                     ("virtual-card-approval", "approval"), ("cookie-origin-approval", "approval"),
-                     ("publish-approval", "approval"), ("x-money-challenge", "challenge")]
-        for (type, field) in kinds {
-            XCTAssertEqual(try activity([request(type: type, field: field)]), .waiting, type)
-            XCTAssertEqual(try activity([request(type: type, field: field, expiresAtMs: 4000)]), .waiting, type)
+    func testPendingRequestsWithoutChoiceWidgetsDoNotWait() throws {
+        for field in ["approval", "ask", "challenge"] {
+            let event: [String: Any] = ["kind": "send-message", "timestampMs": 1000,
+                "message": ["type": "permission", field: ["status": "pending"]]]
+            XCTAssertEqual(try activity([event]), .idle)
         }
-    }
-
-    func testResolvedOrExpiredRequestsDoNotWait() throws {
-        for field in ["ask", "approval", "challenge"] {
-            for status in ["approved", "denied", "cancelled", "expired"] {
-                XCTAssertEqual(try activity([request(type: "approval-example", field: field, status: status)]), .idle, "\(field) \(status)")
-            }
-            XCTAssertEqual(try activity([request(type: "approval-example", field: field, expiresAtMs: 3000)]), .idle)
-            XCTAssertEqual(try activity([request(type: "approval-example", field: field, expiresAtMs: 2999)]), .idle)
-            XCTAssertEqual(try activity([request(type: "approval-example", field: field, status: "unknown")]), .idle)
-        }
-    }
-
-    func testUnresolvedBoxRequestWaitsUntilHandedBackOrDismissed() throws {
-        var event: [String: Any] = ["id": "box-1", "kind": "send-message", "timestampMs": 1000,
-                                    "message": ["type": "box-request"], "boxRequestId": "example-box"]
-        XCTAssertEqual(try activity([event]), .waiting)
-        event["boxResolution"] = "handed_back"
-        XCTAssertEqual(try activity([event]), .idle)
-        event["boxResolution"] = "dismissed"
-        XCTAssertEqual(try activity([event]), .idle)
+        let box: [String: Any] = ["kind": "send-message", "timestampMs": 1000,
+            "message": ["type": "box-request"], "boxRequestId": "box"]
+        XCTAssertEqual(try activity([box]), .idle)
     }
 
     func testProgressReplyDoesNotClearUnansweredRequest() throws {
         let progress: [String: Any] = ["id": "progress-2", "kind": "send-message", "timestampMs": 2000,
                                        "message": ["type": "text"]]
         XCTAssertEqual(try activity([widget(options: [[:]]), progress]), .waiting)
-        XCTAssertEqual(try activity([request(type: "local-tool-permission", field: "ask"), progress]), .waiting)
         let input: [String: Any] = ["id": "input-3", "kind": "message", "timestampMs": 2500, "role": "user"]
-        XCTAssertEqual(try activity([request(type: "publish-approval", field: "approval"), progress, input]), .estimated)
+        XCTAssertEqual(try activity([widget(options: [[:]]), progress, input]), .estimated)
     }
 
     func testWidgetWaitingOverridesAndRetiresPendingSend() throws {

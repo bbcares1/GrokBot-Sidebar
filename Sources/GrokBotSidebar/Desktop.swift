@@ -45,7 +45,7 @@ struct Signals {
     func apply(to bots: inout [Bot], selectedID: String?, pendingSends: [String: Date] = [:]) {
         for i in bots.indices {
             let id = bots[i].id
-            let indicator = selectedID == id && currentChatActive && states[id]?.awaitingInput != true
+            let indicator = selectedID == id && currentChatActive && !bots[i].activity.awaitingInput
             let stopped = settled[id].map { $0 >= (pendingSends[id] ?? .distantPast) } ?? false
             bots[i].activity = bots[i].activity.resolving(indicator ? .running : states[id], confirmedIdle: stopped && !indicator)
         }
@@ -72,27 +72,22 @@ final class DesktopReader {
         let description: String = value(row, kAXDescriptionAttribute) ?? ""
         let states = [title, description].compactMap { Activity.rosterLabel($0, name: name) }
         guard !states.isEmpty else { return nil }
-        if states.contains(.waiting) { return .waiting }
         if states.contains(.running) { return .running }
         let deadline = ProcessInfo.processInfo.systemUptime + 0.06
         var children: [AXUIElement] = value(row, kAXChildrenAttribute) ?? []
         var index = 0
-        var indicator: Activity?
         while index < children.count && index < 16 && ProcessInfo.processInfo.systemUptime < deadline {
             let child = children[index]
             index += 1
             let role: String = value(child, kAXRoleAttribute) ?? ""
             if [kAXTextAreaRole, kAXTextFieldRole, kAXStaticTextRole, "AXWebArea"].contains(role) { continue }
             let label: String = value(child, kAXDescriptionAttribute) ?? ""
-            if let state = Activity.indicatorLabel(label) {
-                if state == .waiting { return state }
-                indicator = state
-            }
+            if Activity.indicatorLabel(label) == .running { return .running }
             if let nested: [AXUIElement] = value(child, kAXChildrenAttribute) {
                 children.append(contentsOf: nested.prefix(max(0, 16 - children.count)))
             }
         }
-        return indicator ?? .idle
+        return .idle
     }
 
     func read(pid: pid_t, bots: [Bot]) -> Signals {
@@ -158,7 +153,7 @@ final class DesktopReader {
                         return (group[0].id, state)
                     }
                     if matches.count == 1, let (id, state) = matches.first {
-                        if result.states[id] == nil || state == .waiting || (state == .running && result.states[id]?.awaitingInput != true) {
+                        if result.states[id] == nil || state == .running {
                             result.states[id] = rowActivity(item, name: bots.first { $0.id == id }!.name) ?? state
                             rows[id] = item
                         }

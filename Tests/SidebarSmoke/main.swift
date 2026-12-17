@@ -72,7 +72,8 @@ idle.apply(to: &resolved, selectedID: nil)
 precondition(resolved[0].activity == .waiting)
 Signals(states: [bots[0].id: .running]).apply(to: &resolved, selectedID: nil)
 precondition(resolved[0].activity == .running)
-Signals(states: [bots[0].id: .waiting], currentChatActive: true).apply(to: &resolved, selectedID: bots[0].id)
+resolved[0].activity = .waiting
+Signals(currentChatActive: true).apply(to: &resolved, selectedID: bots[0].id)
 precondition(resolved[0].activity == .waiting)
 print("PASS · fresh sends, confirmed completion, waiting/resume signal priority")
 panel.contentView = view
@@ -196,7 +197,7 @@ for shape in Avatar.shapes {
 view.bots[0].activity = .running
 view.bots[1].activity = .estimated
 view.bots[2].activity = .waiting
-view.bots[3].activity = .waitingEstimated
+view.bots[3].activity = .idle
 func render(_ time: Double) -> [Data] {
     view.sampleTime = time
     view.needsDisplay = true

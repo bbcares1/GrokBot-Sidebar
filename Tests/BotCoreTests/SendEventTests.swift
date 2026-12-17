@@ -56,9 +56,10 @@ final class SendEventTests: XCTestCase {
         try dispatch()
         let reader = RosterReader(root:root)
         XCTAssertEqual(try reader.load(online:true,now:now).last?.activity,.estimated)
-        try write(prefix+"roster.last-roster",#"{"rows":[{"id":"a","name":"Alpha","isRunning":true},{"id":"b","name":"Beta","awaitingUserResponse":{}}]}"#,version:4)
-        XCTAssertEqual(try reader.load(online:true,now:now.addingTimeInterval(1)).map(\.activity),[.running,.waiting])
         try write(prefix+"roster.last-roster",#"{"rows":[{"id":"a","name":"Alpha","isRunning":true},{"id":"b","name":"Beta"}]}"#,version:4)
+        try write(prefix+"transcript.replicas.b",#"{"entries":[{"kind":"send-message","timestampMs":\#(ms+500),"message":{"type":"widget","widget":{"options":[{}]}}}]}"#)
+        XCTAssertEqual(try reader.load(online:true,now:now.addingTimeInterval(1)).map(\.activity),[.running,.waiting])
+        try write(prefix+"transcript.replicas.b",#"{"entries":[{"kind":"send-message","timestampMs":\#(ms+500),"message":{"type":"widget","widget":{"options":[{}]}},"respondedValue":0}]}"#)
         XCTAssertEqual(try reader.load(online:true,now:now.addingTimeInterval(2)).map(\.activity),[.running,.idle])
     }
 

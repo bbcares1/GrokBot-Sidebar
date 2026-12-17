@@ -213,7 +213,7 @@ final class Sidebar: NSView {
                 let dot = NSBezierPath(ovalIn: NSRect(x: r.maxX-10,y: r.maxY-10,width: 6,height: 6))
                 let color = bot.activity.awaitingInput ? NSColor.systemOrange : NSColor.systemGreen
                 color.set()
-                if bot.activity == .estimated || bot.activity == .waitingEstimated { dot.lineWidth = 1.5; dot.stroke() } else { dot.fill() }
+                if bot.activity == .estimated { dot.lineWidth = 1.5; dot.stroke() } else { dot.fill() }
             }
         }
         if bots.isEmpty {

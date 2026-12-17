@@ -158,7 +158,6 @@ final class App: NSObject, NSApplicationDelegate {
         guard !reading else { return }
         reading = true
         let enabled = useAX, pid = Desktop.process?.processIdentifier
-        let inferQuestions = defaults.object(forKey: "inferWaitingFromReplies") as? Bool ?? true
         let hidden = selection.hidden
         queue.async { [weak self] in
             guard let self else { return }
@@ -169,7 +168,6 @@ final class App: NSObject, NSApplicationDelegate {
                         if self.reading { self.pendingRefresh = true } else { self.refresh() }
                     }
                 }
-                self.reader.inferReplyQuestions = inferQuestions
                 var bots = try self.reader.load(online: pid != nil)
                 var result = Signals()
                 if enabled, let pid {
@@ -313,11 +311,6 @@ final class App: NSObject, NSApplicationDelegate {
             self.refresh()
         })
         if useAX && !AXIsProcessTrusted() { menu.addItem(ActionItem("前往辅助功能授权…") { self.showPermission() }) }
-        menu.addItem(ActionItem("识别文字提问", checked: defaults.object(forKey: "inferWaitingFromReplies") as? Bool ?? true) {
-            let enabled = self.defaults.object(forKey: "inferWaitingFromReplies") as? Bool ?? true
-            self.defaults.set(!enabled, forKey: "inferWaitingFromReplies")
-            self.refresh()
-        })
         menu.addItem(ActionItem("刷新 Bot 列表") { self.faces.reload(); self.sidebar.needsDisplay = true; self.refresh() })
         menu.addItem(ActionItem("重置侧边栏位置") { self.defaults.removeObject(forKey: "center"); self.layout() })
         menu.addItem(ActionItem("打开 Grok Bot") { Desktop.open() })

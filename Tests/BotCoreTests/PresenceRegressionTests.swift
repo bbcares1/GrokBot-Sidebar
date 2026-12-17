@@ -5,22 +5,22 @@ final class PresenceRegressionTests: XCTestCase {
     private let epoch = Date(timeIntervalSince1970: 1000)
     private func at(_ seconds: Double) -> Date { epoch.addingTimeInterval(seconds) }
 
-    func testWaitingLabelsAndAdditionalRosterMarkers() {
+    func testAttentionLabelsAloneDoNotIndicateChoices() {
         for marker in ["Waiting for user input", "Waiting for input", "Waiting for you", "等待用户输入", "等待用戶輸入", "等待你回复", "等待回覆"] {
-            XCTAssertEqual(Activity.indicatorLabel(marker), .waiting, marker)
-            XCTAssertEqual(Activity.rosterLabel("Job finder, \(marker)", name: "Job finder"), .waiting, marker)
+            XCTAssertNil(Activity.indicatorLabel(marker), marker)
+            XCTAssertEqual(Activity.rosterLabel("Job finder, \(marker)", name: "Job finder"), .idle, marker)
         }
         XCTAssertEqual(Activity.rosterLabel("Job finder, Pinned, Working", name: "Job finder"), .running)
-        XCTAssertEqual(Activity.rosterLabel("Job finder, Pinned, Waiting for user input", name: "Job finder"), .waiting)
-        XCTAssertEqual(Activity.rosterLabel("Job finder, Working, Waiting for user input", name: "Job finder"), .waiting)
+        XCTAssertNil(Activity.rosterLabel("Job finder, Pinned, Waiting for user input", name: "Job finder"))
+        XCTAssertEqual(Activity.rosterLabel("Job finder, Working, Waiting for user input", name: "Job finder"), .running)
         XCTAssertNil(Activity.rosterLabel("Job finder, Pinned", name: "Job finder"))
         XCTAssertNil(Activity.rosterLabel("Job finder 2, Working", name: "Job finder"))
     }
 
     func testNewLiveStateOverridesOlderLocalState() {
         XCTAssertEqual(Activity.waiting.resolving(.running), .running)
-        XCTAssertEqual(Activity.running.resolving(.waiting), .waiting)
-        XCTAssertEqual(Activity.estimated.resolving(.waiting), .waiting)
+        XCTAssertEqual(Activity.running.resolving(.waiting), .running)
+        XCTAssertEqual(Activity.estimated.resolving(.waiting), .estimated)
         XCTAssertEqual(Activity.waiting.resolving(.idle), .waiting)
         XCTAssertEqual(Activity.running.resolving(.idle), .running)
         XCTAssertEqual(Activity.waiting.resolving(.idle, confirmedIdle: true), .waiting)

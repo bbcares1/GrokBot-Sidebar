@@ -32,7 +32,7 @@ final class BotCoreTests: XCTestCase {
     func testAccessibilityLabels() {
         XCTAssertEqual(Activity.rosterLabel("A, B, 主 Bot, 工作中", name:"A, B"),.running)
         XCTAssertEqual(Activity.rosterLabel("A, Working",name:"A"),.running)
-        XCTAssertEqual(Activity.rosterLabel("A, 需要关注",name:"A"),.waiting)
+        XCTAssertEqual(Activity.rosterLabel("A, 需要关注",name:"A"),.idle)
         XCTAssertEqual(Activity.rosterLabel("A", name:"A"),.idle)
         XCTAssertNil(Activity.rosterLabel("AB, Working", name:"A"))
         XCTAssertNil(Activity.rosterLabel("A, random text", name:"A"))
@@ -47,7 +47,7 @@ final class BotCoreTests: XCTestCase {
         XCTAssertEqual(Activity.running.resolving(label), .running)
         XCTAssertEqual(Activity.unknown.resolving(label), .unknown)
         XCTAssertEqual(Activity.idle.resolving(.running), .running)
-        XCTAssertEqual(Activity.estimated.resolving(.waiting), .waiting)
+        XCTAssertEqual(Activity.estimated.resolving(.waiting), .estimated)
         XCTAssertEqual(Activity.waiting.resolving(label), .waiting)
         XCTAssertEqual(Activity.idle.resolving(label), .idle)
     }
@@ -86,7 +86,7 @@ final class BotCoreTests: XCTestCase {
         try put("client-meta.account-slot",#""a|1""#)
         try put("account.a%7C1.roster.last-roster",#"{"rows":[{"name":"A","id":"a","isRunning":true},{"name":"B","id":"b","awaitingUserResponse":{}},{"name":"G","id":"g","isGroup":true}]}"#,version:4)
         try put("account.a%7C1.sidebar.last-sections",#"{"sections":[{"agentIds":["b","a"]}]}"#)
-        XCTAssertEqual(try reader.load(online:true).map(\.activity),[.waiting,.running])
+        XCTAssertEqual(try reader.load(online:true).map(\.activity),[.unknown,.running])
         XCTAssertEqual(try reader.load(online:false).map(\.activity),[.unknown,.unknown])
         try put("client-meta.account-slot",#""other""#)
         XCTAssertThrowsError(try reader.load(online:true))

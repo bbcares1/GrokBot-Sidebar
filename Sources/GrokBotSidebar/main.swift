@@ -9,7 +9,6 @@ if CommandLine.arguments.contains("--check") {
     print("loginEnabled=\(login == .enabled) loginPending=\(login == .requiresApproval) loginStatus=\(login.rawValue)")
     let faces = Faces()
     let reader = RosterReader()
-    reader.inferReplyQuestions = UserDefaults.standard.object(forKey: "inferWaitingFromReplies") as? Bool ?? true
     var bots = try reader.load(online: Desktop.process != nil)
     let rendered = bots.filter { faces.frame($0.avatar,dark: false) != nil && faces.frame($0.avatar,28,dark: true) != nil }
     print("bots=\(bots.count) rendered=\(rendered.count) desktop=\(Desktop.process != nil) ax=\(AXIsProcessTrusted())")

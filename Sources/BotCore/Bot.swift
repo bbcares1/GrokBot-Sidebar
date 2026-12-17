@@ -32,15 +32,14 @@ public struct Avatar: Equatable, Hashable {
 }
 
 public enum Activity: Equatable {
-    case running, estimated, waiting, waitingEstimated, idle, unknown
+    case running, estimated, waiting, idle, unknown
     public var active: Bool { self == .running || self == .estimated }
-    public var awaitingInput: Bool { self == .waiting || self == .waitingEstimated }
+    public var awaitingInput: Bool { self == .waiting }
     public var label: String {
         switch self {
         case .running: return "工作中"
         case .estimated: return "可能正在工作 · 根据本机事件推断"
         case .waiting: return "等待用户输入"
-        case .waitingEstimated: return "可能等待输入 · 根据最后一条回复推断"
         case .idle: return "已回复"
         case .unknown: return "状态未知"
         }

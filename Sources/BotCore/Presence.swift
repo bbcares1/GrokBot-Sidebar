@@ -4,18 +4,13 @@ public extension Activity {
     static func indicatorLabel(_ raw: String) -> Activity? {
         switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "working", "工作中", "作業中": return .running
-        case "needs attention", "需要关注", "需要注意", "対応が必要",
-             "waiting for user input", "waiting for input", "waiting for you",
-             "等待用户输入", "等待用戶輸入", "等待你回复", "等待回覆": return .waiting
         default: return nil
         }
     }
     // A plain accessible name identifies a row. It doesn't say whether the bot is idle.
     func resolving(_ interface: Activity?, confirmedIdle: Bool = false) -> Activity {
-        if interface == .waiting { return .waiting }
         if interface == .running { return .running }
         if self == .waiting { return .waiting }
-        if self == .waitingEstimated { return .waitingEstimated }
         if confirmedIdle { return .idle }
         if interface == .estimated { return .estimated }
         if interface == .unknown && self == .idle { return .unknown }
@@ -30,13 +25,12 @@ public extension Activity {
         if title == bot { return .idle }
         guard title.hasPrefix(bot + ", ") else { return nil }
         let markers = title.dropFirst(bot.count + 2).components(separatedBy: ", ").map { $0.lowercased() }
-        let working = ["working","工作中","作業中"]
-        let waiting = ["needs attention","需要关注","需要注意","対応が必要",
+        if markers.contains(where: { indicatorLabel($0) == .running }) { return .running }
+        // Attention labels identify the row but do not prove that there are choices.
+        let neutral = ["main bot","主 bot","主要 bot","メインbot","unread activity","未读动态","未讀動態","未読のアクティビティ",
+                       "needs attention","需要关注","需要注意","対応が必要",
                        "waiting for user input","waiting for input","waiting for you",
                        "等待用户输入","等待用戶輸入","等待你回复","等待回覆"]
-        if markers.contains(where: waiting.contains) { return .waiting }
-        if markers.contains(where: working.contains) { return .running }
-        let neutral = ["main bot","主 bot","主要 bot","メインbot","unread activity","未读动态","未讀動態","未読のアクティビティ"]
         guard markers.allSatisfy(neutral.contains) else { return nil }
         return .idle
     }
@@ -113,20 +107,5 @@ public struct ChatTarget: Equatable {
         url.path = "/v1/thread"
         url.queryItems = [URLQueryItem(name: "agent", value: id), URLQueryItem(name: "id", value: match.threadID)]
         return url.url
-    }
-}
-
-public enum ReplyQuestion {
-    public static func asksForInput(_ text: String) -> Bool {
-        let tail = text.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix(">") }.suffix(8).joined(separator: "\n")
-        let sample = String(tail.suffix(1000))
-        let patterns = [
-            #"(?:请|麻烦)(?:你|您)?(?:先|再)?(?:选择|选一下|选一个|确认|回复|回答|告诉我|提供|补充|填写|输入|授权|批准)"#,
-            #"(?:你|您)(?:想|希望|要|选|更倾向|更偏向|更喜欢).{0,80}[?？]"#,
-            #"(?:要我|需要我|要不要|是否继续|是否同意|是否确认|可以吗|行吗|选哪个|选哪一个).{0,60}[?？]"#,
-            #"(?:等你|等您)(?:回复|确认|选择|回答)|(?:回复|确认|选择)后(?:我|再|继续)"#,
-            #"(?i)\b(?:please (?:choose|select|confirm|reply|provide|approve)|(?:would|do) you (?:like|want|prefer)|which .{0,60}(?:choose|prefer)|shall I|should I|let me know|waiting for your (?:reply|confirmation|input))\b"#
-        ]
-        return patterns.contains { sample.range(of: $0, options: .regularExpression) != nil }
     }
 }
