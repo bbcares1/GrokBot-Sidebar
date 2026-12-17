@@ -174,7 +174,7 @@ final class App: NSObject, NSApplicationDelegate {
                     let selected = self.reader.selectedBotID()
                     result = self.desktopReader.read(pid: pid, bots: bots.filter { !hidden.contains($0.id) })
                     let stable = selected == self.reader.selectedBotID() ? selected : nil
-                    result.apply(to: &bots, selectedID: stable)
+                    result.apply(to: &bots, selectedID: stable, pendingSends: self.reader.pendingSends)
                 }
                 self.finish(bots, signals: result, error: nil, early: self.reader.earlySignals)
             } catch {
@@ -192,7 +192,7 @@ final class App: NSObject, NSApplicationDelegate {
                     self.refresh()
                 }
             }
-            self.found = signals.states.count
+            self.found = signals.observedCount
             self.targets = signals.threads
             if self.all != bots || self.error != message || !self.panel.isVisible {
                 self.all = bots
@@ -205,7 +205,7 @@ final class App: NSObject, NSApplicationDelegate {
                 let active = visible.indices.filter { visible[$0].activity.active }.map { String($0+1) }
                 let direct = visible.filter { $0.activity == .running }.count
                 let estimated = visible.filter { $0.activity == .estimated }.count
-                print("\(Date().timeIntervalSince1970) ax=\(AXIsProcessTrusted()) identified=\(self.found) labels=\(signals.states.values.filter { $0 == .running }.count) chat=\(signals.currentChatActive) early=\(early) direct=\(direct) estimated=\(estimated) positions=\(active.joined(separator: ","))")
+                print("\(Date().timeIntervalSince1970) ax=\(AXIsProcessTrusted()) identified=\(self.found) labels=\(signals.states.values.filter { $0 == .running }.count) chat=\(signals.currentChatActive) early=\(early) direct=\(direct) estimated=\(estimated) waiting=\(visible.filter { $0.activity == .waiting }.count) waitingPositions=\(visible.indices.filter { visible[$0].activity == .waiting }.map { String($0+1) }.joined(separator: ",")) positions=\(active.joined(separator: ","))")
                 fflush(stdout)
             }
         }

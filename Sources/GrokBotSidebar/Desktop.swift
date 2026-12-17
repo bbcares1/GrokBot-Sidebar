@@ -39,12 +39,15 @@ struct Signals {
     var states = [String: Activity]()
     var threads = [ChatTarget]()
     var currentChatActive = false
+    var settled = [String: Date]()
+    var observedCount = 0
 
-    func apply(to bots: inout [Bot], selectedID: String?) {
+    func apply(to bots: inout [Bot], selectedID: String?, pendingSends: [String: Date] = [:]) {
         for i in bots.indices {
             let id = bots[i].id
             let indicator = selectedID == id && currentChatActive && states[id] != .waiting
-            bots[i].activity = bots[i].activity.resolving(indicator ? .running : states[id])
+            let stopped = settled[id].map { $0 >= (pendingSends[id] ?? .distantPast) } ?? false
+            bots[i].activity = bots[i].activity.resolving(indicator ? .running : states[id], confirmedIdle: stopped && !indicator)
         }
     }
 }
@@ -54,10 +57,42 @@ final class DesktopReader {
     private var enabledPID: pid_t?
     private var recent = [String: Date]()
     private var previous = Set<String>()
+    private var rows = [String: AXUIElement]()
+    private var tracker = PresenceTracker()
+    private var cacheCursor = 0
     private func value<T>(_ item: AXUIElement, _ name: String) -> T? {
         var result: CFTypeRef?
         guard AXUIElementCopyAttributeValue(item, name as CFString, &result) == .success else { return nil }
         return result as? T
+    }
+
+    private func rowActivity(_ row: AXUIElement, name: String) -> Activity? {
+        guard let _: AXUIElement = value(row, kAXParentAttribute) else { return nil }
+        let title: String = value(row, kAXTitleAttribute) ?? ""
+        let description: String = value(row, kAXDescriptionAttribute) ?? ""
+        let states = [title, description].compactMap { Activity.rosterLabel($0, name: name) }
+        guard !states.isEmpty else { return nil }
+        if states.contains(.waiting) { return .waiting }
+        if states.contains(.running) { return .running }
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.06
+        var children: [AXUIElement] = value(row, kAXChildrenAttribute) ?? []
+        var index = 0
+        var indicator: Activity?
+        while index < children.count && index < 16 && ProcessInfo.processInfo.systemUptime < deadline {
+            let child = children[index]
+            index += 1
+            let role: String = value(child, kAXRoleAttribute) ?? ""
+            if [kAXTextAreaRole, kAXTextFieldRole, kAXStaticTextRole, "AXWebArea"].contains(role) { continue }
+            let label: String = value(child, kAXDescriptionAttribute) ?? ""
+            if let state = Activity.indicatorLabel(label) {
+                if state == .waiting { return state }
+                indicator = state
+            }
+            if let nested: [AXUIElement] = value(child, kAXChildrenAttribute) {
+                children.append(contentsOf: nested.prefix(max(0, 16 - children.count)))
+            }
+        }
+        return indicator ?? .idle
     }
 
     func read(pid: pid_t, bots: [Bot]) -> Signals {
@@ -68,19 +103,37 @@ final class DesktopReader {
         if enabledPID != pid {
             AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
             enabledPID = pid
+            rows.removeAll()
+            tracker = PresenceTracker()
         }
         let names = Dictionary(grouping: bots, by: { $0.name.split(whereSeparator: \.isWhitespace).joined(separator: " ") })
         let distinct = names.filter { $0.value.count == 1 }
+        // Directly recheck known roster rows before considering the chat tree.
+        // This avoids losing all live signals when a remote desktop is slow.
+        let start = ProcessInfo.processInfo.systemUptime
+        for offset in bots.indices {
+            guard ProcessInfo.processInfo.systemUptime - start < 0.35 else { break }
+            let bot = bots[(cacheCursor + offset) % bots.count]
+            guard let row = rows[bot.id] else { continue }
+            guard distinct[bot.name.split(whereSeparator: \.isWhitespace).joined(separator: " ")] != nil else {
+                rows.removeValue(forKey: bot.id)
+                continue
+            }
+            if let state = rowActivity(row, name: bot.name) {
+                result.states[bot.id] = state
+            } else { rows.removeValue(forKey: bot.id) }
+        }
+        cacheCursor = (cacheCursor + 1) % bots.count
         var queue: [AXUIElement] = value(app, kAXWindowsAttribute) ?? []
         // In a multi-window layout, activity cannot be attributed to the last selected bot.
         let singleChatWindow = queue.count == 1
         var index = 0
-        let start = ProcessInfo.processInfo.systemUptime
         var active = Set<String>()
-        while index < queue.count && index < 750 && ProcessInfo.processInfo.systemUptime - start < 0.65 {
+        while result.states.count < bots.count && index < queue.count && index < 1500 && ProcessInfo.processInfo.systemUptime - start < 0.65 {
             let item = queue[index]
             index += 1
             guard let role: String = value(item, kAXRoleAttribute) else { continue }
+            if role == "AXWebArea", let url: URL = value(item, kAXURLAttribute), url.scheme != "file" { continue }
             if singleChatWindow && (role == "AXGroup" || role == "AXGenericContainer") &&
                 !result.currentChatActive {
                 // Only check structural markers, never the text of the chat.
@@ -105,8 +158,9 @@ final class DesktopReader {
                         return (group[0].id, state)
                     }
                     if matches.count == 1, let (id, state) = matches.first {
-                        if result.states[id] == nil || state == .running || (state == .waiting && result.states[id] == .idle) {
-                            result.states[id] = state
+                        if result.states[id] == nil || state == .waiting || (state == .running && result.states[id] != .waiting) {
+                            result.states[id] = rowActivity(item, name: bots.first { $0.id == id }!.name) ?? state
+                            rows[id] = item
                         }
                     }
                 }
@@ -130,10 +184,14 @@ final class DesktopReader {
             }
             if [kAXTextFieldRole,kAXTextAreaRole,kAXStaticTextRole,kAXImageRole,"AXDocument","AXMenuBar"].contains(role) { continue }
             if let children: [AXUIElement] = value(item, kAXChildrenAttribute) {
-                queue.append(contentsOf: children.prefix(max(0, 1000 - queue.count)))
+                queue.append(contentsOf: children.prefix(max(0, 1500 - queue.count)))
             }
         }
         previous = active
+        result.observedCount = result.states.count
+        let retained = tracker.update(result.states)
+        result.states = retained.states.filter { id, _ in bots.contains { $0.id == id } }
+        result.settled = retained.settled
         return result
     }
 }

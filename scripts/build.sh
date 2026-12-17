@@ -20,7 +20,7 @@ ditto "$bin/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 cp "$sparkle/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
 install -m 755 "$bin/GrokBotSidebar" "$app/Contents/MacOS/GrokBotSidebar"
 mkdir -p .build/AppIcon.iconset
-"$swift_bin" -sdk "$(xcrun --show-sdk-path)" scripts/icon.swift .build/AppIcon.iconset
+"$swift_bin" -sdk "$(xcrun --no-cache --sdk macosx --show-sdk-path)" scripts/icon.swift .build/AppIcon.iconset
 iconutil -c icns .build/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

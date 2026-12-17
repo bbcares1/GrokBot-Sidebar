@@ -58,6 +58,23 @@ let view = Sidebar(faces: faces)
 let bots = ["star","crystal","blob","sparkle"].enumerated().map { i,shape in
     Bot(id: "demo-\(i)",name: "Demo \(i)",avatar: Avatar(id:"demo",shape:shape,color:"blue"),activity:.idle)
 }
+// A completion observed before a new send cannot clear that new task.
+var resolved = bots
+let stamp = Date()
+let idle = Signals(states: [bots[0].id: .idle], settled: [bots[0].id: stamp])
+resolved[0].activity = .estimated
+idle.apply(to: &resolved, selectedID: nil, pendingSends: [bots[0].id: stamp.addingTimeInterval(1)])
+precondition(resolved[0].activity == .estimated)
+idle.apply(to: &resolved, selectedID: nil, pendingSends: [bots[0].id: stamp.addingTimeInterval(-1)])
+precondition(resolved[0].activity == .idle)
+resolved[0].activity = .waiting
+idle.apply(to: &resolved, selectedID: nil)
+precondition(resolved[0].activity == .waiting)
+Signals(states: [bots[0].id: .running]).apply(to: &resolved, selectedID: nil)
+precondition(resolved[0].activity == .running)
+Signals(states: [bots[0].id: .waiting], currentChatActive: true).apply(to: &resolved, selectedID: bots[0].id)
+precondition(resolved[0].activity == .waiting)
+print("PASS · fresh sends, confirmed completion, waiting/resume signal priority")
 panel.contentView = view
 panel.setFrame(NSRect(x:90,y:180,width:56,height:53+46*bots.count),display:true)
 view.capacity = bots.count

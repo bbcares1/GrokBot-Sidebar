@@ -103,6 +103,10 @@ public final class RosterReader {
     private var journalDate: Date?
     private var watcher: DispatchSourceFileSystemObject?
     public private(set) var earlySignals = 0
+    public var pendingSends: [String: Date] {
+        pending.mapValues { Date(timeIntervalSince1970: Double($0) / 1000) }
+    }
+    private var rosterDate: Date?
 
     public init(root: URL = RosterReader.defaultRoot) { self.root = root }
 
@@ -126,7 +130,11 @@ public final class RosterReader {
                 return
             }
             guard let key = try? self.prefix() else { return }
-            if self.captureSends(key, now: Int64(Date().timeIntervalSince1970 * 1000)) { changed() }
+            let sendsChanged = self.captureSends(key, now: Int64(Date().timeIntervalSince1970 * 1000))
+            let date = try? self.file(key + "roster.last-roster").resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            let rosterChanged = date != self.rosterDate
+            self.rosterDate = date
+            if sendsChanged || rosterChanged { changed() }
         }
         watcher = source
         source.resume()
@@ -139,6 +147,7 @@ public final class RosterReader {
             pending.removeAll()
             memo.removeAll()
             journalDate = nil
+            rosterDate = nil
         }
         let slice = key + "send-journal"
         guard let info = try? file(slice).resourceValues(forKeys: [.contentModificationDateKey,.isSymbolicLinkKey,.fileSizeKey]),
@@ -226,14 +235,11 @@ public final class RosterReader {
             }
             else if row.isRunning == true || row.isComposingMessage == true || row.runningSessionIds?.isEmpty == false {
                 activity = .running
-            } else if row.isRunning == false { activity = .idle }
-            else {
+            } else {
                 let history = timeline(key + "transcript.replicas." + row.id)
                 let local = history?.activity(now: ms, newest: row.newestEntryId, last: row.lastMessageId) ?? .unknown
-                // Bridge the gap before the transcript reaches disk, but retire on a newer reply.
-                if let sent = pending[row.id], history?.entries.contains(where: {
-                    ($0.timestampMs ?? 0) >= sent && ($0.kind == "send-message" || $0.role == "assistant")
-                }) == true { pending.removeValue(forKey:row.id) }
+                // An assistant progress message is not a completion event. Keep the
+                // short send bridge until its deadline or an explicit waiting state.
                 if pending[row.id] != nil && !local.active {
                     earlySignals += 1
                     activity = .estimated

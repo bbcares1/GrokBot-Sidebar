@@ -38,7 +38,7 @@ public enum Activity: Equatable {
         switch self {
         case .running: return "工作中"
         case .estimated: return "可能正在工作 · 根据本机事件推断"
-        case .waiting: return "等待你回复"
+        case .waiting: return "等待用户输入"
         case .idle: return "已回复"
         case .unknown: return "状态未知"
         }

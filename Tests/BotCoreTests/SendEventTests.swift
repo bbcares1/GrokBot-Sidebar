@@ -24,7 +24,7 @@ final class SendEventTests: XCTestCase {
     }
     override func tearDownWithError() throws { try FileManager.default.removeItem(at:root) }
 
-    func testDispatchBridgesShortJournalUntilReply() throws {
+    func testDispatchBridgeSurvivesAssistantProgressReply() throws {
         let reader = RosterReader(root:root)
         let queue = DispatchQueue(label:"send-events")
         let detected = expectation(description:"file change received")
@@ -36,8 +36,30 @@ final class SendEventTests: XCTestCase {
             XCTAssertEqual(try reader.load(online:true,now:now).map(\.activity),[.unknown,.estimated])
             XCTAssertEqual(reader.earlySignals,1)
             try write(prefix+"transcript.replicas.b",#"{"entries":[{"kind":"send-message","timestampMs":\#(ms+2100)}]}"#)
-            XCTAssertEqual(try reader.load(online:true,now:now.addingTimeInterval(3)).last?.activity,.idle)
+            XCTAssertEqual(try reader.load(online:true,now:now.addingTimeInterval(3)).last?.activity,.estimated)
+            XCTAssertEqual(try reader.load(online:true,now:now.addingTimeInterval(16)).last?.activity,.idle)
         }
+    }
+
+    func testCachedNotRunningCannotHideNewDispatch() throws {
+        try write(prefix+"roster.last-roster",#"{"rows":[{"id":"a","name":"Alpha","isRunning":false},{"id":"b","name":"Beta","isRunning":false}]}"#,version:4)
+        let reader = RosterReader(root:root)
+        try dispatch()
+        let bots = try reader.load(online:true,now:now)
+        XCTAssertEqual(bots.first?.activity,.unknown)
+        XCTAssertEqual(bots.last?.activity,.estimated)
+        XCTAssertEqual(reader.earlySignals,1)
+        XCTAssertEqual(try reader.load(online:true,now:now.addingTimeInterval(16)).last?.activity,.idle)
+    }
+
+    func testWaitingStopsSendBridgeWithoutAffectingOtherBot() throws {
+        try dispatch()
+        let reader = RosterReader(root:root)
+        XCTAssertEqual(try reader.load(online:true,now:now).last?.activity,.estimated)
+        try write(prefix+"roster.last-roster",#"{"rows":[{"id":"a","name":"Alpha","isRunning":true},{"id":"b","name":"Beta","awaitingUserResponse":{}}]}"#,version:4)
+        XCTAssertEqual(try reader.load(online:true,now:now.addingTimeInterval(1)).map(\.activity),[.running,.waiting])
+        try write(prefix+"roster.last-roster",#"{"rows":[{"id":"a","name":"Alpha","isRunning":true},{"id":"b","name":"Beta"}]}"#,version:4)
+        XCTAssertEqual(try reader.load(online:true,now:now.addingTimeInterval(2)).map(\.activity),[.running,.idle])
     }
 
     func testFailureTimeoutAndQueuedDraft() throws {

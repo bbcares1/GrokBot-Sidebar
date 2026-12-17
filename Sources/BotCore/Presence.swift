@@ -1,10 +1,23 @@
 import Foundation
 
 public extension Activity {
+    static func indicatorLabel(_ raw: String) -> Activity? {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "working", "工作中", "作業中": return .running
+        case "needs attention", "需要关注", "需要注意", "対応が必要",
+             "waiting for user input", "waiting for input", "waiting for you",
+             "等待用户输入", "等待用戶輸入", "等待你回复", "等待回覆": return .waiting
+        default: return nil
+        }
+    }
     // A plain accessible name identifies a row. It doesn't say whether the bot is idle.
-    func resolving(_ interface: Activity?) -> Activity {
-        if interface == .waiting || self == .waiting { return .waiting }
+    func resolving(_ interface: Activity?, confirmedIdle: Bool = false) -> Activity {
+        if interface == .waiting { return .waiting }
         if interface == .running { return .running }
+        if self == .waiting { return .waiting }
+        if confirmedIdle { return .idle }
+        if interface == .estimated { return .estimated }
+        if interface == .unknown && self == .idle { return .unknown }
         return self
     }
 
@@ -17,12 +30,57 @@ public extension Activity {
         guard title.hasPrefix(bot + ", ") else { return nil }
         let markers = title.dropFirst(bot.count + 2).components(separatedBy: ", ").map { $0.lowercased() }
         let working = ["working","工作中","作業中"]
-        let waiting = ["needs attention","需要关注","需要注意","対応が必要"]
-        let neutral = ["main bot","主 bot","主要 bot","メインbot","unread activity","未读动态","未讀動態","未読のアクティビティ"]
-        guard markers.allSatisfy((working + waiting + neutral).contains) else { return nil }
-        if markers.contains(where: working.contains) { return .running }
+        let waiting = ["needs attention","需要关注","需要注意","対応が必要",
+                       "waiting for user input","waiting for input","waiting for you",
+                       "等待用户输入","等待用戶輸入","等待你回复","等待回覆"]
         if markers.contains(where: waiting.contains) { return .waiting }
+        if markers.contains(where: working.contains) { return .running }
+        let neutral = ["main bot","主 bot","主要 bot","メインbot","unread activity","未读动态","未讀動態","未読のアクティビティ"]
+        guard markers.allSatisfy(neutral.contains) else { return nil }
         return .idle
+    }
+}
+
+// Only an observed transition out of a live state can confirm completion.
+// Missing accessibility rows are neither a completion event nor proof of idleness.
+public struct PresenceTracker {
+    private struct Record {
+        var state: Activity
+        var seen: Date
+        var idleCount = 0
+        var firstIdleAt: Date?
+        var confirmedIdle = false
+        var settledAt: Date?
+    }
+    private var records = [String: Record]()
+    public init() {}
+    public mutating func update(_ observed: [String: Activity], now: Date = Date()) -> (states: [String: Activity], settled: [String: Date]) {
+        for (id, state) in observed {
+            if state == .idle, var previous = records[id] {
+                if previous.firstIdleAt == nil { previous.firstIdleAt = now }
+                previous.idleCount += 1
+                if !previous.confirmedIdle && previous.idleCount >= 2 && now.timeIntervalSince(previous.firstIdleAt!) >= 0.2 {
+                    previous.state = .idle
+                    previous.confirmedIdle = true
+                    previous.settledAt = now
+                }
+                records[id] = previous
+            } else {
+                records[id] = Record(state: state, seen: now, idleCount: state == .idle ? 1 : 0, firstIdleAt: state == .idle ? now : nil)
+            }
+        }
+        var states = observed
+        var settled = [String: Date]()
+        for (id, record) in records {
+            if record.confirmedIdle && observed[id] == .idle {
+                states[id] = .idle
+                settled[id] = record.settledAt
+            } else if observed[id] == nil || observed[id] == .idle {
+                let age = now.timeIntervalSince(record.seen)
+                states[id] = age < 5 ? record.state : record.state == .running && age < 15 ? .estimated : .unknown
+            }
+        }
+        return (states, settled)
     }
 }
 
