@@ -209,11 +209,11 @@ final class Sidebar: NSView {
                 let size = text.size(withAttributes: attrs)
                 text.draw(at: NSPoint(x: r.midX-size.width/2,y: r.midY-size.height/2),withAttributes: attrs)
             }
-            if active || bot.activity == .waiting {
+            if active || bot.activity.awaitingInput {
                 let dot = NSBezierPath(ovalIn: NSRect(x: r.maxX-10,y: r.maxY-10,width: 6,height: 6))
-                let color = bot.activity == .waiting ? NSColor.systemOrange : NSColor.systemGreen
+                let color = bot.activity.awaitingInput ? NSColor.systemOrange : NSColor.systemGreen
                 color.set()
-                if bot.activity == .estimated { dot.lineWidth = 1.5; dot.stroke() } else { dot.fill() }
+                if bot.activity == .estimated || bot.activity == .waitingEstimated { dot.lineWidth = 1.5; dot.stroke() } else { dot.fill() }
             }
         }
         if bots.isEmpty {

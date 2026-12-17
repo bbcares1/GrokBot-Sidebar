@@ -15,6 +15,7 @@ public extension Activity {
         if interface == .waiting { return .waiting }
         if interface == .running { return .running }
         if self == .waiting { return .waiting }
+        if self == .waitingEstimated { return .waitingEstimated }
         if confirmedIdle { return .idle }
         if interface == .estimated { return .estimated }
         if interface == .unknown && self == .idle { return .unknown }
@@ -112,5 +113,20 @@ public struct ChatTarget: Equatable {
         url.path = "/v1/thread"
         url.queryItems = [URLQueryItem(name: "agent", value: id), URLQueryItem(name: "id", value: match.threadID)]
         return url.url
+    }
+}
+
+public enum ReplyQuestion {
+    public static func asksForInput(_ text: String) -> Bool {
+        let tail = text.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix(">") }.suffix(8).joined(separator: "\n")
+        let sample = String(tail.suffix(1000))
+        let patterns = [
+            #"(?:请|麻烦)(?:你|您)?(?:先|再)?(?:选择|选一下|选一个|确认|回复|回答|告诉我|提供|补充|填写|输入|授权|批准)"#,
+            #"(?:你|您)(?:想|希望|要|选|更倾向|更偏向|更喜欢).{0,80}[?？]"#,
+            #"(?:要我|需要我|要不要|是否继续|是否同意|是否确认|可以吗|行吗|选哪个|选哪一个).{0,60}[?？]"#,
+            #"(?:等你|等您)(?:回复|确认|选择|回答)|(?:回复|确认|选择)后(?:我|再|继续)"#,
+            #"(?i)\b(?:please (?:choose|select|confirm|reply|provide|approve)|(?:would|do) you (?:like|want|prefer)|which .{0,60}(?:choose|prefer)|shall I|should I|let me know|waiting for your (?:reply|confirmation|input))\b"#
+        ]
+        return patterns.contains { sample.range(of: $0, options: .regularExpression) != nil }
     }
 }

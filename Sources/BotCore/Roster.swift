@@ -1,5 +1,9 @@
 import Foundation
 
+extension CodingUserInfoKey {
+    static let inferReplyQuestions = CodingUserInfoKey(rawValue: "inferReplyQuestions")!
+}
+
 private struct Slice<T: Decodable>: Decodable {
     var schemaVersion: Int
     var value: T
@@ -40,13 +44,78 @@ private struct Row: Decodable {
 }
 struct Timeline: Decodable {
     struct Event: Decodable {
+        // Decode only the existence of answers and controls, never prompts,
+        // option text, selected values, or message bodies.
+        struct Present: Decodable { init(from decoder: Decoder) throws {} }
+        struct Message: Decodable {
+            struct Request: Decodable {
+                var status: String?
+                var expiresAtMs: Int64?
+            }
+            struct Widget: Decodable {
+                var options: [Present]?
+                var steps: [Present]?
+            }
+            var type: String
+            var widget: Widget?
+            var approval: Request?
+            var ask: Request?
+            var challenge: Request?
+        }
         var id: String?
         var timestampMs: Int64?
         var kind: String
         var role: String?
         var isStreaming: Bool?
+        var streaming: Bool?
+        var message: Message?
+        var respondedValue: Present?
+        var widgetSkipped: Bool?
+        var widgetDismissed: Bool?
+        var boxRequestId: Present?
+        var boxResolution: String?
+        func needsInput(now: Int64) -> Bool {
+            guard kind == "send-message", respondedValue == nil,
+                  widgetSkipped != true, widgetDismissed != true else { return false }
+            if message?.type == "widget" {
+                return message?.widget?.options?.isEmpty == false || message?.widget?.steps?.isEmpty == false
+            }
+            if boxRequestId != nil { return boxResolution == nil }
+            return [message?.approval, message?.ask, message?.challenge].compactMap { $0 }.contains {
+                $0.status == "pending" && ($0.expiresAtMs.map { $0 > now } ?? true)
+            }
+        }
     }
     var entries: [Event]
+    private var replyQuestionAt: Int64?
+    init(entries: [Event]) { self.entries = entries }
+    private enum Keys: String, CodingKey { case entries, message, content }
+    init(from decoder: Decoder) throws {
+        let root = try decoder.container(keyedBy: Keys.self)
+        var list = try root.nestedUnkeyedContainer(forKey: .entries)
+        var events = [Event]()
+        var lastReply: (Decoder, Event)?
+        while !list.isAtEnd {
+            let item = try list.superDecoder()
+            let event = try Event(from: item)
+            events.append(event)
+            if event.kind == "send-message" || event.role == "assistant" {
+                lastReply = (event.message?.type == "text" || event.role == "assistant") ? (item, event) : nil
+            } else if event.role == "user" || event.kind == "user-attachment" { lastReply = nil }
+        }
+        entries = events
+        // The content key is accessed only for the final bot reply, and only
+        // when the user has enabled local question inference.
+        if decoder.userInfo[.inferReplyQuestions] as? Bool == true, let (source, event) = lastReply,
+           event.isStreaming != true, event.streaming != true {
+            let object = try source.container(keyedBy: Keys.self)
+            let text: String?
+            if event.kind == "send-message" {
+                text = try? object.nestedContainer(keyedBy: Keys.self, forKey: .message).decodeIfPresent(String.self, forKey: .content)
+            } else { text = try? object.decodeIfPresent(String.self, forKey: .content) }
+            if let text, ReplyQuestion.asksForInput(text) { replyQuestionAt = event.timestampMs }
+        }
+    }
     func activity(now: Int64, newest: String?, last: String?) -> Activity {
         guard let event = entries.last(where: {
             ["message","send-message","user-attachment"].contains($0.kind)
@@ -55,7 +124,18 @@ struct Timeline: Decodable {
         guard age >= -10_000 else { return .unknown }
         // Older transcript replicas must not override a more recent roster update.
         if let newest, let last, event.id != newest && event.id != last { return .unknown }
-        if event.isStreaming == true && age < 120_000 { return .running }
+        let lastInput = entries.lastIndex(where: { $0.role == "user" || $0.kind == "user-attachment" })
+        let awaiting = entries[(lastInput.map { $0 + 1 } ?? 0)...]
+        if awaiting.contains(where: {
+            guard let sent = $0.timestampMs, sent <= now + 10_000 else { return false }
+            return $0.needsInput(now: now)
+        }) {
+            return .waiting
+        }
+        if (event.isStreaming == true || event.streaming == true) && age < 120_000 { return .running }
+        if let question = replyQuestionAt, now - question >= -10_000, now - question < 86_400_000 {
+            return .waitingEstimated
+        }
         if event.kind == "send-message" || event.role == "assistant" { return .idle }
         if event.role == "user" || event.kind == "user-attachment" {
             return age < 600_000 ? .estimated : .unknown
@@ -97,6 +177,9 @@ public final class RosterReader {
         .appendingPathComponent("Library/Application Support/Grok Bot")
     private let root: URL
     private let decoder = JSONDecoder()
+    public var inferReplyQuestions = true {
+        didSet { if inferReplyQuestions != oldValue { memo.removeAll() } }
+    }
     private var memo: [URL: (Date, Int, Timeline)] = [:]
     private var pending = [String: Int64]()
     private var currentAccount: String?
@@ -185,6 +268,7 @@ public final class RosterReader {
               info.isSymbolicLink == false, let date = info.contentModificationDate, let size = info.fileSize,
               size < 8_000_000 else { return nil }
         if let old = memo[path], old.0 == date && old.1 == size { return old.2 }
+        decoder.userInfo[.inferReplyQuestions] = inferReplyQuestions
         guard var timeline = try? read(Timeline.self, key) else { return nil }
         timeline.entries = Array(timeline.entries.suffix(32))
         memo[path] = (date, size, timeline)
@@ -240,7 +324,10 @@ public final class RosterReader {
                 let local = history?.activity(now: ms, newest: row.newestEntryId, last: row.lastMessageId) ?? .unknown
                 // An assistant progress message is not a completion event. Keep the
                 // short send bridge until its deadline or an explicit waiting state.
-                if pending[row.id] != nil && !local.active {
+                if local.awaitingInput {
+                    pending.removeValue(forKey: row.id)
+                    activity = local
+                } else if pending[row.id] != nil && !local.active {
                     earlySignals += 1
                     activity = .estimated
                 } else { activity = local }

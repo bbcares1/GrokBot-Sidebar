@@ -196,6 +196,7 @@ for shape in Avatar.shapes {
 view.bots[0].activity = .running
 view.bots[1].activity = .estimated
 view.bots[2].activity = .waiting
+view.bots[3].activity = .waitingEstimated
 func render(_ time: Double) -> [Data] {
     view.sampleTime = time
     view.needsDisplay = true

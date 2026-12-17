@@ -45,7 +45,7 @@ struct Signals {
     func apply(to bots: inout [Bot], selectedID: String?, pendingSends: [String: Date] = [:]) {
         for i in bots.indices {
             let id = bots[i].id
-            let indicator = selectedID == id && currentChatActive && states[id] != .waiting
+            let indicator = selectedID == id && currentChatActive && states[id]?.awaitingInput != true
             let stopped = settled[id].map { $0 >= (pendingSends[id] ?? .distantPast) } ?? false
             bots[i].activity = bots[i].activity.resolving(indicator ? .running : states[id], confirmedIdle: stopped && !indicator)
         }
@@ -158,7 +158,7 @@ final class DesktopReader {
                         return (group[0].id, state)
                     }
                     if matches.count == 1, let (id, state) = matches.first {
-                        if result.states[id] == nil || state == .waiting || (state == .running && result.states[id] != .waiting) {
+                        if result.states[id] == nil || state == .waiting || (state == .running && result.states[id]?.awaitingInput != true) {
                             result.states[id] = rowActivity(item, name: bots.first { $0.id == id }!.name) ?? state
                             rows[id] = item
                         }
